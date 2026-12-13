@@ -3,11 +3,6 @@ name: Build the flutter version of the RustDesk
 on:
   workflow_dispatch:
     inputs:
-      upload-artifact:
-        description: 'Build and upload installers/APKs to Artifacts'
-        required: false
-        default: true
-        type: boolean
       build-windows:
         description: 'Build Windows 64-bit (.exe & .msi)'
         required: false
@@ -17,16 +12,6 @@ on:
         description: 'Build Android (.apk)'
         required: false
         default: true
-        type: boolean
-      build-linux:
-        description: 'Build Linux (.deb)'
-        required: false
-        default: false
-        type: boolean
-      build-macos:
-        description: 'Build macOS (.dmg)'
-        required: false
-        default: false
         type: boolean
       upload-tag:
         description: 'GitHub Release tag (optional, leave empty)'
@@ -53,7 +38,7 @@ env:
   VERSION: "1.5.0"
   NDK_VERSION: "r28c"
   ANDROID_SIGNING_KEY: "${{ secrets.ANDROID_SIGNING_KEY }}"
-  UPLOAD_ARTIFACT: "${{ inputs.upload-artifact != false }}"
+  UPLOAD_ARTIFACT: "true"
   SIGN_BASE_URL: "${{ secrets.SIGN_BASE_URL }}-2"
 
 jobs:
@@ -72,7 +57,7 @@ jobs:
               platform: x64,
             }
     with:
-      upload-artifact: ${{ inputs.upload-artifact != false }}
+      upload-artifact: true
       target: ${{ matrix.job.target }}
       configuration: Release
       platform: ${{ matrix.job.platform }}
@@ -169,42 +154,45 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
-      - name: Install flutter
-        id: flutter
-        uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
-        with:
-          channel: "stable"
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          architecture: x64
-
-      - name: Replace engine with rustdesk custom flutter engine
+      - name: Install flutter and custom engine
         if: ${{ matrix.job.arch == 'x86_64' }}
         run: |
-          $flutterRoot = "${{ steps.flutter.outputs['CACHE-PATH'] }}"
-          if (-not $flutterRoot -or -not (Test-Path "$flutterRoot\bin\flutter.bat")) {
-            $found = Get-ChildItem -Path "C:\hostedtoolcache", "$env:RUNNER_TOOL_CACHE" -Filter "flutter.bat" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($found) {
-              $flutterRoot = Split-Path (Split-Path $found.FullName -Parent) -Parent
-            }
+          $ProgressPreference = 'SilentlyContinue'
+          $flutterBase = "C:\flutter_sdk"
+          $flutterRoot = "$flutterBase\flutter"
+          New-Item -ItemType Directory -Force -Path $flutterBase | Out-Null
+          Write-Host "Downloading Flutter ${{ env.FLUTTER_VERSION }}..."
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_${{ env.FLUTTER_VERSION }}-stable.zip" -OutFile "$flutterBase\flutter.zip"
+          Write-Host "Extracting Flutter..."
+          Expand-Archive -Path "$flutterBase\flutter.zip" -DestinationPath $flutterBase -Force
+          Remove-Item "$flutterBase\flutter.zip" -Force
+
+          if (-not (Test-Path "$flutterRoot\bin\flutter.bat")) {
+            Write-Error "flutter.bat not found at $flutterRoot\bin\flutter.bat"
+            exit 1
           }
-          Write-Host "Flutter root: $flutterRoot"
+
           "$flutterRoot\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "FLUTTER_ROOT=$flutterRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $env:PATH = "$flutterRoot\bin;$env:PATH"
+
+          git config --global --add safe.directory "*"
           flutter doctor -v
           flutter precache --windows
-          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
-          Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
-          mv -Force windows-x64-release/* "$flutterRoot\bin\cache\artifacts\engine\windows-x64-release\"
+
+          Write-Host "Downloading RustDesk custom Windows engine..."
+          Invoke-WebRequest -Uri "https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip" -OutFile "windows-x64-release.zip"
+          Expand-Archive -Path "windows-x64-release.zip" -DestinationPath "windows-x64-release" -Force
+          Copy-Item -Path "windows-x64-release\*" -Destination "$flutterRoot\bin\cache\artifacts\engine\windows-x64-release\" -Recurse -Force
 
       - name: Patch flutter
         if: ${{ matrix.job.arch == 'x86_64' }}
         shell: bash
         run: |
-          cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff $(dirname $(dirname $(which flutter)))
-          cd $(dirname $(dirname $(which flutter)))
-          if [[ "3.24.5" == ${{env.FLUTTER_VERSION}} ]]; then
-            git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
-          fi
+          git config --global --add safe.directory "*"
+          cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff /c/flutter_sdk/flutter/
+          cd /c/flutter_sdk/flutter
+          git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
@@ -290,13 +278,11 @@ jobs:
 
       - name: Download RustDeskTempTopMostWindow artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        if: env.UPLOAD_ARTIFACT == 'true'
         with:
           name: topmostwindow-artifacts-x64
           path: "./rustdesk"
 
       - name: Upload unsigned portable folder
-        if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: noordesk-portable-windows-${{ matrix.job.arch }}
@@ -304,7 +290,6 @@ jobs:
 
       - name: Build self-extracted executable
         shell: bash
-        if: env.UPLOAD_ARTIFACT == 'true'
         run: |
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
@@ -321,7 +306,6 @@ jobs:
 
       - name: Build msi
         continue-on-error: true
-        if: env.UPLOAD_ARTIFACT == 'true'
         run: |
           pushd ./res/msi
           python preprocess.py --arp --app-name Noordesk -d ../../rustdesk
@@ -331,7 +315,6 @@ jobs:
           mv $msi.FullName ../../SignOutput/noordesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
 
       - name: Upload Windows Installers (.exe & .msi)
-        if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: noordesk-windows-${{ matrix.job.arch }}-installers
@@ -524,14 +507,14 @@ jobs:
           BUILD_TOOLS_VERSION: ${{ env.ANDROID_SIGN_TOOL_VERSION }}
 
       - name: Upload Signed APK Artifact
-        if: env.ANDROID_SIGNING_KEY != null && env.UPLOAD_ARTIFACT == 'true'
+        if: env.ANDROID_SIGNING_KEY != null
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: noordesk-${{ env.VERSION }}-${{ matrix.job.arch }}-apk
           path: ${{steps.sign-rustdesk.outputs.signedReleaseFile}}
 
       - name: Upload APK Artifact
-        if: env.ANDROID_SIGNING_KEY == null && env.UPLOAD_ARTIFACT == 'true'
+        if: env.ANDROID_SIGNING_KEY == null
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: noordesk-${{ env.VERSION }}-${{ matrix.job.arch }}-apk
