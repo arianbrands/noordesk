@@ -128,20 +128,30 @@ jobs:
 
           cfg_new, n_srv = re.subn(
               r'((?:pub\s+)?(?:static|const)\s+RENDEZVOUS_SERVERS\s*:\s*&\[&str\]\s*=\s*)([^;]+)(;)',
-              rf'\g<1>&["{server}"]\g<3>',
+              lambda m: f'{m.group(1)}&["{server}"]{m.group(3)}',
               cfg,
               flags=re.DOTALL
           )
           cfg_new, n_key = re.subn(
-              r'((?:pub\s+)?(?:static|const)\s+PUBLIC_KEY\s*:\s*&str\s*=\s*)([^;]+)(;)',
-              rf'\g<1>"{pub_key}"\g<3>',
+              r'((?:pub\s+)?(?:static|const)\s+(?:RS_PUB_KEY|PUBLIC_KEY|PUB_KEY)\s*:\s*&str\s*=\s*)([^;]+)(;)',
+              lambda m: f'{m.group(1)}"{pub_key}"{m.group(3)}',
               cfg_new,
               flags=re.DOTALL
           )
+          if n_key == 0:
+              cfg_new, n_key = re.subn(
+                  r'"OeTfYt5VzDVH[^"]*"',
+                  lambda m: f'"{pub_key}"',
+                  cfg_new
+              )
+
           cfg_new = cfg_new.replace('"RustDesk".to_owned()', '"Noordesk".to_owned()')
 
           if n_srv == 0 or n_key == 0:
               print(f"ERROR: Failed to patch config.rs (n_srv={n_srv}, n_key={n_key})")
+              for line in cfg.splitlines():
+                  if any(k in line for k in ("RENDEZVOUS_SERVERS", "PUB_KEY", "OeTfYt5")):
+                      print("FOUND LINE:", line)
               sys.exit(1)
 
           with open(config_path, 'w', encoding='utf-8') as f:
@@ -439,20 +449,30 @@ jobs:
 
           cfg_new, n_srv = re.subn(
               r'((?:pub\s+)?(?:static|const)\s+RENDEZVOUS_SERVERS\s*:\s*&\[&str\]\s*=\s*)([^;]+)(;)',
-              rf'\g<1>&["{server}"]\g<3>',
+              lambda m: f'{m.group(1)}&["{server}"]{m.group(3)}',
               cfg,
               flags=re.DOTALL
           )
           cfg_new, n_key = re.subn(
-              r'((?:pub\s+)?(?:static|const)\s+PUBLIC_KEY\s*:\s*&str\s*=\s*)([^;]+)(;)',
-              rf'\g<1>"{pub_key}"\g<3>',
+              r'((?:pub\s+)?(?:static|const)\s+(?:RS_PUB_KEY|PUBLIC_KEY|PUB_KEY)\s*:\s*&str\s*=\s*)([^;]+)(;)',
+              lambda m: f'{m.group(1)}"{pub_key}"{m.group(3)}',
               cfg_new,
               flags=re.DOTALL
           )
+          if n_key == 0:
+              cfg_new, n_key = re.subn(
+                  r'"OeTfYt5VzDVH[^"]*"',
+                  lambda m: f'"{pub_key}"',
+                  cfg_new
+              )
+
           cfg_new = cfg_new.replace('"RustDesk".to_owned()', '"Noordesk".to_owned()')
 
           if n_srv == 0 or n_key == 0:
               print(f"ERROR: Failed to patch config.rs (n_srv={n_srv}, n_key={n_key})")
+              for line in cfg.splitlines():
+                  if any(k in line for k in ("RENDEZVOUS_SERVERS", "PUB_KEY", "OeTfYt5")):
+                      print("FOUND LINE:", line)
               sys.exit(1)
 
           with open(config_path, 'w', encoding='utf-8') as f:
