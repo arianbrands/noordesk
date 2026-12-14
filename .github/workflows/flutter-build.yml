@@ -93,34 +93,66 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Rebrand to Noordesk
+      - name: Rebrand to Noordesk and Inject Server Config
         shell: bash
         run: |
           python3 - << 'EOF'
-          import os, re, glob
+          import os, re, glob, sys
+
+          server = os.environ.get("RENDEZVOUS_SERVER", "").strip()
+          pub_key = os.environ.get("RS_PUB_KEY", "").strip()
+
+          if not server or not pub_key:
+              print("ERROR: RENDEZVOUS_SERVER or RS_PUB_KEY secret is empty!")
+              sys.exit(1)
 
           def patch_file(path, replacements):
               if not os.path.exists(path):
-                  return
+                  return False
               with open(path, 'r', encoding='utf-8', errors='ignore') as f:
                   content = f.read()
               new_content = content
               for old, new in replacements:
-                  new_content = re.sub(old, new, new_content)
+                  new_content = re.sub(old, new, new_content, flags=re.DOTALL)
               if new_content != content:
                   with open(path, 'w', encoding='utf-8') as f:
                       f.write(new_content)
                   print(f"Patched: {path}")
+                  return True
+              return False
 
-          # 1. Core Rust APP_NAME (config folder, tray, service)
-          patch_file("libs/hbb_common/src/config.rs", [
-              (r'"RustDesk"\.to_owned\(\)', '"Noordesk".to_owned()'),
-          ])
+          # 1. Inject custom server, public key, and app name into config.rs
+          config_path = "libs/hbb_common/src/config.rs"
+          with open(config_path, 'r', encoding='utf-8') as f:
+              cfg = f.read()
+
+          cfg_new, n_srv = re.subn(
+              r'((?:pub\s+)?(?:static|const)\s+RENDEZVOUS_SERVERS\s*:\s*&\[&str\]\s*=\s*)([^;]+)(;)',
+              rf'\g<1>&["{server}"]\g<3>',
+              cfg,
+              flags=re.DOTALL
+          )
+          cfg_new, n_key = re.subn(
+              r'((?:pub\s+)?(?:static|const)\s+PUBLIC_KEY\s*:\s*&str\s*=\s*)([^;]+)(;)',
+              rf'\g<1>"{pub_key}"\g<3>',
+              cfg_new,
+              flags=re.DOTALL
+          )
+          cfg_new = cfg_new.replace('"RustDesk".to_owned()', '"Noordesk".to_owned()')
+
+          if n_srv == 0 or n_key == 0:
+              print(f"ERROR: Failed to patch config.rs (n_srv={n_srv}, n_key={n_key})")
+              sys.exit(1)
+
+          with open(config_path, 'w', encoding='utf-8') as f:
+              f.write(cfg_new)
+          print(f"Successfully injected server ({server}) and public key into {config_path}")
 
           # 2. Flutter UI string literals
           for dart_file in glob.glob("flutter/lib/**/*.dart", recursive=True):
               patch_file(dart_file, [
                   (r"""(['"])RustDesk\1""", r"\1Noordesk\1"),
+                  (r"Powered by RustDesk", "Powered by Noordesk"),
               ])
 
           # 3. Windows binary name, window title, properties & portable installer
@@ -372,32 +404,69 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Rebrand to Noordesk
+      - name: Rebrand to Noordesk and Inject Server Config
         shell: bash
         run: |
           python3 - << 'EOF'
-          import os, re, glob
+          import os, re, glob, sys
+
+          server = os.environ.get("RENDEZVOUS_SERVER", "").strip()
+          pub_key = os.environ.get("RS_PUB_KEY", "").strip()
+
+          if not server or not pub_key:
+              print("ERROR: RENDEZVOUS_SERVER or RS_PUB_KEY secret is empty!")
+              sys.exit(1)
 
           def patch_file(path, replacements):
               if not os.path.exists(path):
-                  return
+                  return False
               with open(path, 'r', encoding='utf-8', errors='ignore') as f:
                   content = f.read()
               new_content = content
               for old, new in replacements:
-                  new_content = re.sub(old, new, new_content)
+                  new_content = re.sub(old, new, new_content, flags=re.DOTALL)
               if new_content != content:
                   with open(path, 'w', encoding='utf-8') as f:
                       f.write(new_content)
                   print(f"Patched: {path}")
+                  return True
+              return False
 
-          patch_file("libs/hbb_common/src/config.rs", [
-              (r'"RustDesk"\.to_owned\(\)', '"Noordesk".to_owned()'),
-          ])
+          # 1. Inject custom server, public key, and app name into config.rs
+          config_path = "libs/hbb_common/src/config.rs"
+          with open(config_path, 'r', encoding='utf-8') as f:
+              cfg = f.read()
+
+          cfg_new, n_srv = re.subn(
+              r'((?:pub\s+)?(?:static|const)\s+RENDEZVOUS_SERVERS\s*:\s*&\[&str\]\s*=\s*)([^;]+)(;)',
+              rf'\g<1>&["{server}"]\g<3>',
+              cfg,
+              flags=re.DOTALL
+          )
+          cfg_new, n_key = re.subn(
+              r'((?:pub\s+)?(?:static|const)\s+PUBLIC_KEY\s*:\s*&str\s*=\s*)([^;]+)(;)',
+              rf'\g<1>"{pub_key}"\g<3>',
+              cfg_new,
+              flags=re.DOTALL
+          )
+          cfg_new = cfg_new.replace('"RustDesk".to_owned()', '"Noordesk".to_owned()')
+
+          if n_srv == 0 or n_key == 0:
+              print(f"ERROR: Failed to patch config.rs (n_srv={n_srv}, n_key={n_key})")
+              sys.exit(1)
+
+          with open(config_path, 'w', encoding='utf-8') as f:
+              f.write(cfg_new)
+          print(f"Successfully injected server ({server}) and public key into {config_path}")
+
+          # 2. Flutter UI string literals
           for dart_file in glob.glob("flutter/lib/**/*.dart", recursive=True):
               patch_file(dart_file, [
                   (r"""(['"])RustDesk\1""", r"\1Noordesk\1"),
+                  (r"Powered by RustDesk", "Powered by Noordesk"),
               ])
+
+          # 3. Android manifest, app label & package name
           patch_file("flutter/android/app/src/main/AndroidManifest.xml", [
               (r'android:label="RustDesk"', 'android:label="Noordesk"'),
           ])
